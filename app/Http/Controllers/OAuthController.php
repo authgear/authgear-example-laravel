@@ -47,13 +47,17 @@ class OAuthController extends Controller
             $accessToken = $this->provider->getAccessToken('authorization_code', [
                 'code' => $code,
             ]);
+
+            $userInfo = $this->provider->getResourceOwner($accessToken)->toArray();
         } catch (IdentityProviderException $e) {
             report($e);
 
-            return redirect('/')->withErrors(['oauth' => 'Failed to obtain an access token from Authgear.']);
+            return redirect('/')->withErrors(['oauth' => 'Failed to authenticate with Authgear.']);
         }
 
-        $userInfo = $this->provider->getResourceOwner($accessToken)->toArray();
+        if (empty($userInfo['sub'])) {
+            return redirect('/')->withErrors(['oauth' => 'Authgear did not return a user identifier.']);
+        }
 
         $user = $this->findOrCreateUser($userInfo);
 
@@ -69,10 +73,9 @@ class OAuthController extends Controller
         $request->session()->invalidate();
         $request->session()->regenerateToken();
 
-        // Also end the Authgear session so the user is fully signed out.
-        $endSession = config('authgear.end_session_endpoint');
-        if (! empty($endSession) && $endSession !== '/oauth2/end_session') {
-            return redirect()->away($endSession);
+        // If Authgear is configured, end its session too for a full sign-out.
+        if (! empty(config('authgear.project_url'))) {
+            return redirect()->away(config('authgear.end_session_endpoint'));
         }
 
         return redirect('/');

@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use League\OAuth2\Client\Provider\Exception\IdentityProviderException;
 use League\OAuth2\Client\Provider\GenericProvider;
 use League\OAuth2\Client\Provider\ResourceOwnerInterface;
 use League\OAuth2\Client\Token\AccessToken;
@@ -146,9 +147,49 @@ class OAuthTest extends TestCase
             ->get('/oauth/callback?code=c&state=s');
     }
 
+    public function test_callback_handles_identity_provider_exception(): void
+    {
+        $provider = Mockery::mock(GenericProvider::class);
+        $provider->shouldReceive('getAccessToken')
+            ->andThrow(new IdentityProviderException('token error', 0, []));
+        $this->app->instance(GenericProvider::class, $provider);
+
+        $response = $this->withSession(['oauth2state' => 's'])
+            ->get('/oauth/callback?code=c&state=s');
+
+        $response->assertRedirect('/');
+        $response->assertSessionHasErrors('oauth');
+        $this->assertGuest();
+    }
+
+    public function test_callback_rejects_userinfo_without_sub(): void
+    {
+        $resourceOwner = Mockery::mock(\League\OAuth2\Client\Provider\ResourceOwnerInterface::class);
+        $resourceOwner->shouldReceive('toArray')->andReturn([
+            'email' => 'no-sub@example.com',
+            'email_verified' => true,
+        ]);
+        $token = Mockery::mock(\League\OAuth2\Client\Token\AccessToken::class);
+        $provider = Mockery::mock(GenericProvider::class);
+        $provider->shouldReceive('getAccessToken')->andReturn($token);
+        $provider->shouldReceive('getResourceOwner')->andReturn($resourceOwner);
+        $this->app->instance(GenericProvider::class, $provider);
+
+        $response = $this->withSession(['oauth2state' => 's'])
+            ->get('/oauth/callback?code=c&state=s');
+
+        $response->assertRedirect('/');
+        $response->assertSessionHasErrors('oauth');
+        $this->assertGuest();
+        $this->assertDatabaseCount('users', 0);
+    }
+
     public function test_logout_clears_session_and_redirects_to_authgear_end_session(): void
     {
-        config(['authgear.end_session_endpoint' => 'https://example.authgear.cloud/oauth2/end_session']);
+        config([
+            'authgear.project_url' => 'https://example.authgear.cloud',
+            'authgear.end_session_endpoint' => 'https://example.authgear.cloud/oauth2/end_session',
+        ]);
 
         $user = User::create([
             'name' => 'User',
