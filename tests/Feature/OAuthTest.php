@@ -26,4 +26,23 @@ class OAuthTest extends TestCase
         $response->assertRedirect('https://example.authgear.cloud/oauth2/authorize?state=abc123');
         $response->assertSessionHas('oauth2state', 'abc123');
     }
+
+    public function test_callback_rejects_mismatched_state(): void
+    {
+        $response = $this->withSession(['oauth2state' => 'expected-state'])
+            ->get('/oauth/callback?code=test-code&state=wrong-state');
+
+        $response->assertRedirect('/');
+        $response->assertSessionHasErrors('oauth');
+        $this->assertGuest();
+    }
+
+    public function test_callback_rejects_missing_state(): void
+    {
+        $response = $this->withSession(['oauth2state' => 'expected-state'])
+            ->get('/oauth/callback?code=test-code');
+
+        $response->assertRedirect('/');
+        $this->assertGuest();
+    }
 }

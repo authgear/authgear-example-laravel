@@ -31,6 +31,18 @@ class OAuthController extends Controller
 
     public function handleRedirect(Request $request): RedirectResponse
     {
+        $state = $request->query('state');
+        $expectedState = $request->session()->pull('oauth2state');
+
+        if (empty($state) || ! is_string($expectedState) || ! hash_equals($expectedState, $state)) {
+            return redirect('/')->withErrors(['oauth' => 'Invalid OAuth state. Please try logging in again.']);
+        }
+
+        $code = $request->query('code');
+        if (empty($code)) {
+            return redirect('/')->withErrors(['oauth' => 'Authorization code missing.']);
+        }
+
         return redirect('/');
     }
 
