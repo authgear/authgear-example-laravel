@@ -145,4 +145,21 @@ class OAuthTest extends TestCase
         $this->withSession(['oauth2state' => 's'])
             ->get('/oauth/callback?code=c&state=s');
     }
+
+    public function test_logout_clears_session_and_redirects_to_authgear_end_session(): void
+    {
+        config(['authgear.end_session_endpoint' => 'https://example.authgear.cloud/oauth2/end_session']);
+
+        $user = User::create([
+            'name' => 'User',
+            'email' => 'user@example.com',
+            'oauth_uid' => 'uid-1',
+            'password' => bcrypt('x'),
+        ]);
+
+        $response = $this->actingAs($user)->post('/logout');
+
+        $response->assertRedirect('https://example.authgear.cloud/oauth2/end_session');
+        $this->assertGuest();
+    }
 }

@@ -65,6 +65,16 @@ class OAuthController extends Controller
 
     public function logout(Request $request): RedirectResponse
     {
+        Auth::guard('web')->logout();
+        $request->session()->invalidate();
+        $request->session()->regenerateToken();
+
+        // Also end the Authgear session so the user is fully signed out.
+        $endSession = config('authgear.end_session_endpoint');
+        if (! empty($endSession) && $endSession !== '/oauth2/end_session') {
+            return redirect()->away($endSession);
+        }
+
         return redirect('/');
     }
 
