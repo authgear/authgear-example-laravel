@@ -12,7 +12,7 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        $this->app->bind(GenericProvider::class, function () {
+        $this->app->singleton(GenericProvider::class, function () {
             return new GenericProvider([
                 'clientId' => config('authgear.client_id'),
                 'clientSecret' => config('authgear.client_secret'),
