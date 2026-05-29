@@ -92,4 +92,4 @@ php artisan test
 ## Learn more
 
 For a step-by-step guide, see the Authgear docs:
-<https://docs.authgear.com/get-started/regular-web-app>
+<https://docs.authgear.com/get-started/regular-web-app/laravel>
