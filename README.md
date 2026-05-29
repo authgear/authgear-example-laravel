@@ -1,32 +1,95 @@
-# An Example App For Adding User Authentication with Authgear and OAuth 2.0 to a Regular PHP Website.
+# Add User Authentication to a Laravel App with Authgear and OAuth 2.0
 
-## What is Authgear?
-Authgear is a secure authentication and user management platform. It uses OpenID Connect (OIDC) and OAuth 2.0 to identify who a user is and grant authorization to protected resources.
+This is an example Laravel application showing how to add user authentication
+using [Authgear](https://www.authgear.com) via OpenID Connect (OIDC) and OAuth 2.0.
 
-This repository contains example code for using Authgear in a Laravel project. The example Laravel app allows users to log in using OAuth 2.0. Hence this could also be a good starting point for learning how to add OAuth 2.0 user authentication to a Laravel app.
+It targets **Laravel 12** and **PHP 8.2+**.
 
-## How to Run the Project
-To run this project on your computer do the following:
-1. Sign up for a free Authgear account.
-2. Create an Authgear app, and add the configuration for your Authgear project to the Laravel projects env file using the following fields:
+## What it demonstrates
 
+- Redirecting users to Authgear to sign in (`/login`).
+- Handling the OAuth 2.0 authorization-code callback with **state (CSRF) validation**.
+- Exchanging the code for tokens and reading the user's profile from the OIDC
+  UserInfo endpoint.
+- Creating a local `User` keyed by the stable Authgear subject (`sub`) and
+  safely linking to an existing account only when the email is **verified**.
+- Signing the user out of both the app and Authgear (`/logout`).
+
+The Authgear integration lives in:
+
+- `config/authgear.php` — configuration (reads `AUTHGEAR_*` env vars).
+- `app/Providers/AppServiceProvider.php` — binds the OAuth provider.
+- `app/Http/Controllers/OAuthController.php` — the OAuth flow.
+
+## Prerequisites
+
+- PHP 8.2+
+- Composer 2
+- Node.js 18+ and npm
+
+## Setup
+
+1. Sign up for a free Authgear account and create an application of type
+   **OIDC Client Application (Regular Web App)**.
+
+2. In the Authgear portal, add this redirect URI to your application:
+
+   ```
+   http://localhost:8000/oauth/callback
+   ```
+
+3. Clone and install dependencies:
+
+   ```bash
+   composer install
+   npm install
+   ```
+
+4. Create your environment file and generate an app key:
+
+   ```bash
+   cp .env.example .env
+   php artisan key:generate
+   ```
+
+5. Fill in the Authgear values in `.env`:
+
+   ```
+   AUTHGEAR_PROJECT_URL=https://your-project.authgear.cloud
+   AUTHGEAR_APP_CLIENT_ID=your-client-id
+   AUTHGEAR_APP_CLIENT_SECRET=your-client-secret
+   AUTHGEAR_APP_REDIRECT_URI=http://localhost:8000/oauth/callback
+   ```
+
+   The app uses SQLite by default, so no database server is required. Create the
+   database file:
+
+   ```bash
+   touch database/database.sqlite
+   ```
+
+6. Run migrations and build front-end assets:
+
+   ```bash
+   php artisan migrate
+   npm run build
+   ```
+
+7. Start the app:
+
+   ```bash
+   php artisan serve
+   ```
+
+   Open http://localhost:8000 and click **Login**.
+
+## Running tests
+
+```bash
+php artisan test
 ```
-AUTHGEAR_PROJECT_URL = ""
-AUTHGEAR_APP_CLIENT_ID = ""
-AUTHGEAR_APP_CLIENT_SECRET = ""
-AUTHGEAR_APP_REDIRECT_URI = ""
-```
-To run the app on you local mechine, run the following commands:
 
-```
-php artisan migrate
-```
-and
+## Learn more
 
-```
-php artisan serve
-```
-
-For a more detailed step-by-step guide on how to use Authgear, check out this post:
-[https://docs.authgear.com/get-started/regular-web-app](https://docs.authgear.com/get-started/regular-web-app)
-
+For a step-by-step guide, see the Authgear docs:
+<https://docs.authgear.com/get-started/regular-web-app>

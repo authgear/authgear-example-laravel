@@ -1,81 +1,114 @@
 <?php
+
 namespace App\Http\Controllers;
 
+use App\Models\User;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use \League\OAuth2\Client\Provider\GenericProvider;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
-use App\Models\User;
+use Illuminate\Support\Str;
+use League\OAuth2\Client\Provider\Exception\IdentityProviderException;
+use League\OAuth2\Client\Provider\GenericProvider;
 
-class OAuthController extends Controller {
-
-    public $provider;
-
-    public function __construct ()
+class OAuthController extends Controller
+{
+    public function __construct(private GenericProvider $provider)
     {
-        $appUrl = env("AUTHGEAR_PROJECT_URL", "");
-        $this->provider = new GenericProvider([
-            'clientId'                => env("AUTHGEAR_APP_CLIENT_ID", ""),
-            'clientSecret'            => env("AUTHGEAR_APP_CLIENT_SECRET", ""),
-            'redirectUri'             => env("AUTHGEAR_APP_REDIRECT_URI", ""),
-            'urlAuthorize'            => $appUrl.'/oauth2/authorize',
-            'urlAccessToken'          => $appUrl.'/oauth2/token',
-            'urlResourceOwnerDetails' => $appUrl.'/oauth2/userInfo',
-            'scopes' => 'openid'
+    }
+
+    public function startAuthorization(Request $request): RedirectResponse
+    {
+        $authorizationUrl = $this->provider->getAuthorizationUrl([
+            'scope' => config('authgear.scopes'),
+        ]);
+
+        // Persist the state value to validate it on the callback (CSRF protection).
+        $request->session()->put('oauth2state', $this->provider->getState());
+
+        return redirect()->away($authorizationUrl);
+    }
+
+    public function handleRedirect(Request $request): RedirectResponse
+    {
+        $state = $request->query('state');
+        $expectedState = $request->session()->pull('oauth2state');
+
+        if (empty($state) || ! is_string($expectedState) || ! hash_equals($expectedState, $state)) {
+            return redirect('/')->withErrors(['oauth' => 'Invalid OAuth state. Please try logging in again.']);
+        }
+
+        $code = $request->query('code');
+        if (empty($code)) {
+            return redirect('/')->withErrors(['oauth' => 'Authorization code missing.']);
+        }
+
+        try {
+            $accessToken = $this->provider->getAccessToken('authorization_code', [
+                'code' => $code,
+            ]);
+
+            $userInfo = $this->provider->getResourceOwner($accessToken)->toArray();
+        } catch (IdentityProviderException $e) {
+            report($e);
+
+            return redirect('/')->withErrors(['oauth' => 'Failed to authenticate with Authgear.']);
+        }
+
+        if (empty($userInfo['sub'])) {
+            return redirect('/')->withErrors(['oauth' => 'Authgear did not return a user identifier.']);
+        }
+
+        $user = $this->findOrCreateUser($userInfo);
+
+        Auth::guard('web')->login($user);
+        $request->session()->regenerate();
+
+        return redirect()->intended('/dashboard');
+    }
+
+    public function logout(Request $request): RedirectResponse
+    {
+        Auth::guard('web')->logout();
+        $request->session()->invalidate();
+        $request->session()->regenerateToken();
+
+        // If Authgear is configured, end its session too for a full sign-out.
+        if (! empty(config('authgear.project_url'))) {
+            return redirect()->away(config('authgear.end_session_endpoint'));
+        }
+
+        return redirect('/');
+    }
+
+    private function findOrCreateUser(array $userInfo): User
+    {
+        // Match on the stable Authgear subject identifier, never on email alone.
+        $user = User::query()->where('oauth_uid', $userInfo['sub'])->first();
+
+        if ($user) {
+            return $user;
+        }
+
+        // Link to an existing local account by email ONLY when Authgear reports
+        // the email as verified. Linking on an unverified email would allow
+        // account takeover.
+        if (! empty($userInfo['email']) && ($userInfo['email_verified'] ?? false) === true) {
+            $existing = User::query()->where('email', $userInfo['email'])->first();
+
+            if ($existing) {
+                $existing->oauth_uid = $userInfo['sub'];
+                $existing->save();
+
+                return $existing;
+            }
+        }
+
+        return User::create([
+            'name' => $userInfo['email'] ?? $userInfo['sub'],
+            'email' => $userInfo['email'] ?? null,
+            'oauth_uid' => $userInfo['sub'],
+            'password' => Hash::make(Str::random(40)),
         ]);
     }
-
-    public function startAuthorization() {
-        $authorizationUrl = $this->provider->getAuthorizationUrl();
-        return redirect($authorizationUrl);
-    }
-
-    public function handleRedirect() {
-
-        // if code is set, get access token
-        $accessToken = null;
-        if (isset($_GET['code'])) {
-            $code = $_GET['code'];
-
-            try {
-                $accessToken = $this->provider->getAccessToken('authorization_code', [
-                    'code' => $code
-                ]);
-
-            } catch (\League\OAuth2\Client\Provider\Exception\IdentityProviderException $e) {
-
-                // Failed to get the access token or user details.
-                exit($e->getMessage());
-
-            }
-
-            //Use access token to get user info
-            if (isset($accessToken)) {
-                $resourceOwner = $this->provider->getResourceOwner($accessToken);
-                $userInfo = $resourceOwner->toArray();
-
-                //check if user already registered
-                $oldUser = User::query()->whereEmail($userInfo['email'])->first();
-                if (!empty($oldUser)) {
-                    $oldUser->oauth_uid = $userInfo['sub'];
-                    $oldUser->save();
-                    Auth::guard('web')->login($oldUser);
-                } else {
-                    $user = User::create([
-                        'name' => $userInfo['email'],
-                        'email' => $userInfo['email'],
-                        'oauth_uid' => $userInfo['sub'],
-                        'password' => Hash::make($userInfo['sub'] ."-". $userInfo['email'])
-                        ]);
-
-                        Auth::guard('web')->login($user);
-                }
-                
-                // Redirect user to a protected route
-                return redirect('/dashboard');
-                
-            }
-        } 
-    }
-
 }
