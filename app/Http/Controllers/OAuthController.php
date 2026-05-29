@@ -19,7 +19,14 @@ class OAuthController extends Controller
 
     public function startAuthorization(Request $request): RedirectResponse
     {
-        return redirect('/');
+        $authorizationUrl = $this->provider->getAuthorizationUrl([
+            'scope' => config('authgear.scopes'),
+        ]);
+
+        // Persist the state value to validate it on the callback (CSRF protection).
+        $request->session()->put('oauth2state', $this->provider->getState());
+
+        return redirect()->away($authorizationUrl);
     }
 
     public function handleRedirect(Request $request): RedirectResponse
