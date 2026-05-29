@@ -77,11 +77,24 @@ class OAuthController extends Controller
             return $user;
         }
 
+        // Link to an existing local account by email ONLY when Authgear reports
+        // the email as verified. Linking on an unverified email would allow
+        // account takeover.
+        if (! empty($userInfo['email']) && ($userInfo['email_verified'] ?? false) === true) {
+            $existing = User::query()->where('email', $userInfo['email'])->first();
+
+            if ($existing) {
+                $existing->oauth_uid = $userInfo['sub'];
+                $existing->save();
+
+                return $existing;
+            }
+        }
+
         return User::create([
             'name' => $userInfo['email'] ?? $userInfo['sub'],
             'email' => $userInfo['email'] ?? null,
             'oauth_uid' => $userInfo['sub'],
-            // OAuth users never sign in with a local password; store a random one.
             'password' => Hash::make(Str::random(40)),
         ]);
     }

@@ -85,4 +85,64 @@ class OAuthTest extends TestCase
             'oauth_uid' => 'authgear-uid-123',
         ]);
     }
+
+    public function test_callback_links_verified_email_to_existing_user(): void
+    {
+        $existing = User::create([
+            'name' => 'Existing User',
+            'email' => 'existing@example.com',
+            'password' => bcrypt('secret'),
+        ]);
+
+        $resourceOwner = Mockery::mock(ResourceOwnerInterface::class);
+        $resourceOwner->shouldReceive('toArray')->andReturn([
+            'sub' => 'authgear-uid-456',
+            'email' => 'existing@example.com',
+            'email_verified' => true,
+        ]);
+        $token = Mockery::mock(AccessToken::class);
+        $provider = Mockery::mock(GenericProvider::class);
+        $provider->shouldReceive('getAccessToken')->andReturn($token);
+        $provider->shouldReceive('getResourceOwner')->andReturn($resourceOwner);
+        $this->app->instance(GenericProvider::class, $provider);
+
+        $response = $this->withSession(['oauth2state' => 's'])
+            ->get('/oauth/callback?code=c&state=s');
+
+        $response->assertRedirect('/dashboard');
+        $this->assertAuthenticatedAs($existing->fresh());
+        $this->assertSame('authgear-uid-456', $existing->fresh()->oauth_uid);
+        $this->assertSame(1, User::where('email', 'existing@example.com')->count());
+    }
+
+    public function test_callback_does_not_link_unverified_email(): void
+    {
+        User::create([
+            'name' => 'Existing User',
+            'email' => 'existing@example.com',
+            'password' => bcrypt('secret'),
+        ]);
+
+        $resourceOwner = Mockery::mock(ResourceOwnerInterface::class);
+        $resourceOwner->shouldReceive('toArray')->andReturn([
+            'sub' => 'authgear-uid-789',
+            'email' => 'existing@example.com',
+            'email_verified' => false,
+        ]);
+        $token = Mockery::mock(AccessToken::class);
+        $provider = Mockery::mock(GenericProvider::class);
+        $provider->shouldReceive('getAccessToken')->andReturn($token);
+        $provider->shouldReceive('getResourceOwner')->andReturn($resourceOwner);
+        $this->app->instance(GenericProvider::class, $provider);
+
+        // The unverified email collides with the existing unique email, so creation
+        // must fail loudly rather than silently take over the existing account.
+        // Disable the framework exception handler so the QueryException thrown in
+        // the controller propagates to expectException instead of rendering a 500.
+        $this->withoutExceptionHandling();
+        $this->expectException(\Illuminate\Database\QueryException::class);
+
+        $this->withSession(['oauth2state' => 's'])
+            ->get('/oauth/callback?code=c&state=s');
+    }
 }
