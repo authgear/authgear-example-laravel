@@ -2,8 +2,11 @@
 
 namespace Tests\Feature;
 
+use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use League\OAuth2\Client\Provider\GenericProvider;
+use League\OAuth2\Client\Provider\ResourceOwnerInterface;
+use League\OAuth2\Client\Token\AccessToken;
 use Mockery;
 use Tests\TestCase;
 
@@ -44,5 +47,42 @@ class OAuthTest extends TestCase
 
         $response->assertRedirect('/');
         $this->assertGuest();
+    }
+
+    public function test_callback_creates_user_and_logs_in(): void
+    {
+        $resourceOwner = Mockery::mock(ResourceOwnerInterface::class);
+        $resourceOwner->shouldReceive('toArray')->andReturn([
+            'sub' => 'authgear-uid-123',
+            'email' => 'new@example.com',
+            'email_verified' => true,
+        ]);
+
+        // NOTE: GenericProvider::getResourceOwner(AccessToken $token) type-hints the
+        // CONCRETE AccessToken, so the token mock must be of AccessToken, not the
+        // AccessTokenInterface the plan listed (mocking the interface throws a TypeError).
+        $token = Mockery::mock(AccessToken::class);
+
+        $provider = Mockery::mock(GenericProvider::class);
+        $provider->shouldReceive('getAccessToken')
+            ->once()
+            ->with('authorization_code', ['code' => 'test-code'])
+            ->andReturn($token);
+        $provider->shouldReceive('getResourceOwner')
+            ->once()
+            ->with($token)
+            ->andReturn($resourceOwner);
+
+        $this->app->instance(GenericProvider::class, $provider);
+
+        $response = $this->withSession(['oauth2state' => 'expected-state'])
+            ->get('/oauth/callback?code=test-code&state=expected-state');
+
+        $response->assertRedirect('/dashboard');
+        $this->assertAuthenticated();
+        $this->assertDatabaseHas('users', [
+            'email' => 'new@example.com',
+            'oauth_uid' => 'authgear-uid-123',
+        ]);
     }
 }

@@ -43,11 +43,46 @@ class OAuthController extends Controller
             return redirect('/')->withErrors(['oauth' => 'Authorization code missing.']);
         }
 
-        return redirect('/');
+        try {
+            $accessToken = $this->provider->getAccessToken('authorization_code', [
+                'code' => $code,
+            ]);
+        } catch (IdentityProviderException $e) {
+            report($e);
+
+            return redirect('/')->withErrors(['oauth' => 'Failed to obtain an access token from Authgear.']);
+        }
+
+        $userInfo = $this->provider->getResourceOwner($accessToken)->toArray();
+
+        $user = $this->findOrCreateUser($userInfo);
+
+        Auth::guard('web')->login($user);
+        $request->session()->regenerate();
+
+        return redirect()->intended('/dashboard');
     }
 
     public function logout(Request $request): RedirectResponse
     {
         return redirect('/');
+    }
+
+    private function findOrCreateUser(array $userInfo): User
+    {
+        // Match on the stable Authgear subject identifier, never on email alone.
+        $user = User::query()->where('oauth_uid', $userInfo['sub'])->first();
+
+        if ($user) {
+            return $user;
+        }
+
+        return User::create([
+            'name' => $userInfo['email'] ?? $userInfo['sub'],
+            'email' => $userInfo['email'] ?? null,
+            'oauth_uid' => $userInfo['sub'],
+            // OAuth users never sign in with a local password; store a random one.
+            'password' => Hash::make(Str::random(40)),
+        ]);
     }
 }
