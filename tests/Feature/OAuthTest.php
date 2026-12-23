@@ -87,6 +87,30 @@ class OAuthTest extends TestCase
         ]);
     }
 
+    public function test_callback_creates_user_without_email(): void
+    {
+        $resourceOwner = Mockery::mock(ResourceOwnerInterface::class);
+        $resourceOwner->shouldReceive('toArray')->andReturn([
+            'sub' => 'authgear-uid-phone',
+            'phone_number' => '+15555550100',
+        ]);
+        $token = Mockery::mock(AccessToken::class);
+        $provider = Mockery::mock(GenericProvider::class);
+        $provider->shouldReceive('getAccessToken')->andReturn($token);
+        $provider->shouldReceive('getResourceOwner')->andReturn($resourceOwner);
+        $this->app->instance(GenericProvider::class, $provider);
+
+        $response = $this->withSession(['oauth2state' => 's'])
+            ->get('/oauth/callback?code=c&state=s');
+
+        $response->assertRedirect('/dashboard');
+        $this->assertAuthenticated();
+        $this->assertDatabaseHas('users', [
+            'email' => null,
+            'oauth_uid' => 'authgear-uid-phone',
+        ]);
+    }
+
     public function test_callback_links_verified_email_to_existing_user(): void
     {
         $existing = User::create([
