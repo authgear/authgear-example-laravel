@@ -14,6 +14,6 @@ return [
     // OIDC endpoints derived from the project URL.
     'authorize_endpoint' => env('AUTHGEAR_PROJECT_URL', '').'/oauth2/authorize',
     'token_endpoint' => env('AUTHGEAR_PROJECT_URL', '').'/oauth2/token',
-    'userinfo_endpoint' => env('AUTHGEAR_PROJECT_URL', '').'/oauth2/userInfo',
+    'userinfo_endpoint' => env('AUTHGEAR_PROJECT_URL', '').'/oauth2/userinfo',
     'end_session_endpoint' => env('AUTHGEAR_PROJECT_URL', '').'/oauth2/end_session',
 ];
