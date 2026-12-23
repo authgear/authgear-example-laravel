@@ -3,7 +3,7 @@
 This is an example Laravel application showing how to add user authentication
 using [Authgear](https://www.authgear.com) via OpenID Connect (OIDC) and OAuth 2.0.
 
-It targets **Laravel 12** and **PHP 8.2+**.
+It targets **Laravel 13** and **PHP 8.3+**.
 
 ## What it demonstrates
 
@@ -23,9 +23,9 @@ The Authgear integration lives in:
 
 ## Prerequisites
 
-- PHP 8.2+
+- PHP 8.3+
 - Composer 2
-- Node.js 18+ and npm
+- Node.js 20.19+ or 22.12+ and npm
 
 ## Setup
 
