@@ -10,6 +10,7 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 use League\OAuth2\Client\Provider\Exception\IdentityProviderException;
 use League\OAuth2\Client\Provider\GenericProvider;
+use League\OAuth2\Client\Token\AccessToken;
 
 class OAuthController extends Controller
 {
@@ -64,7 +65,36 @@ class OAuthController extends Controller
         Auth::guard('web')->login($user);
         $request->session()->regenerate();
 
+        // Keep the tokens server-side for API calls and logout.
+        $request->session()->put('authgear.token', $accessToken->jsonSerialize());
+        $request->session()->put('authgear.id_token', $accessToken->getValues()['id_token'] ?? null);
+
         return redirect()->intended('/dashboard');
+    }
+
+    /**
+     * Return a valid Authgear access token for calling your API, refreshing an
+     * expired one, or null when the session has no token.
+     */
+    public static function accessToken(Request $request, GenericProvider $provider): ?string
+    {
+        $stored = $request->session()->get('authgear.token');
+        if ($stored === null) {
+            return null;
+        }
+
+        $token = new AccessToken($stored);
+        if ($token->hasExpired()) {
+            $refreshed = $provider->getAccessToken('refresh_token', [
+                'refresh_token' => $token->getRefreshToken(),
+            ]);
+            // Authgear may rotate the refresh token; keep the old one if none is returned.
+            $stored = $refreshed->jsonSerialize() + ['refresh_token' => $token->getRefreshToken()];
+            $request->session()->put('authgear.token', $stored);
+            $token = $refreshed;
+        }
+
+        return $token->getToken();
     }
 
     public function logout(Request $request): RedirectResponse

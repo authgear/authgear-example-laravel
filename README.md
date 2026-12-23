@@ -13,6 +13,8 @@ It targets **Laravel 13** and **PHP 8.3+**.
   UserInfo endpoint.
 - Creating a local `User` keyed by the stable Authgear subject (`sub`) and
   safely linking to an existing account only when the email is **verified**.
+- Keeping the Authgear tokens in the server-side session and refreshing an
+  expired access token (`OAuthController::accessToken()`) for calling your API.
 - Signing the user out of both the app and Authgear (`/logout`).
 
 The Authgear integration lives in:

@@ -9,7 +9,8 @@ return [
     'redirect_uri' => env('AUTHGEAR_APP_REDIRECT_URI', ''),
 
     // OAuth 2.0 / OIDC scopes requested during authorization.
-    'scopes' => env('AUTHGEAR_SCOPES', 'openid email profile'),
+    // offline_access returns a refresh token for API calls.
+    'scopes' => env('AUTHGEAR_SCOPES', 'openid offline_access email profile'),
 
     // OIDC endpoints derived from the project URL.
     'authorize_endpoint' => env('AUTHGEAR_PROJECT_URL', '').'/oauth2/authorize',
