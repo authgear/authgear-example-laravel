@@ -7,6 +7,7 @@ return [
     'client_id' => env('AUTHGEAR_APP_CLIENT_ID', ''),
     'client_secret' => env('AUTHGEAR_APP_CLIENT_SECRET', ''),
     'redirect_uri' => env('AUTHGEAR_APP_REDIRECT_URI', ''),
+    'post_logout_redirect_uri' => env('AUTHGEAR_POST_LOGOUT_REDIRECT_URI', ''),
 
     // OAuth 2.0 / OIDC scopes requested during authorization.
     // offline_access returns a refresh token for API calls.

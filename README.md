@@ -34,10 +34,17 @@ The Authgear integration lives in:
 1. Sign up for a free Authgear account and create an application of type
    **OIDC Client Application (Regular Web App)**.
 
-2. In the Authgear portal, add this redirect URI to your application:
+2. In the Authgear portal, add this URI to your application's
+   **Authorized Redirect URIs**:
 
    ```
    http://localhost:8000/oauth/callback
+   ```
+
+   and this one to its **Post Logout Redirect URIs**:
+
+   ```
+   http://localhost:8000/
    ```
 
 3. Clone and install dependencies:
@@ -61,6 +68,7 @@ The Authgear integration lives in:
    AUTHGEAR_APP_CLIENT_ID=your-client-id
    AUTHGEAR_APP_CLIENT_SECRET=your-client-secret
    AUTHGEAR_APP_REDIRECT_URI=http://localhost:8000/oauth/callback
+   AUTHGEAR_POST_LOGOUT_REDIRECT_URI=http://localhost:8000/
    ```
 
    The app uses SQLite by default, so no database server is required. Create the

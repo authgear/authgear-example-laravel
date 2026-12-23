@@ -212,8 +212,8 @@ class OAuthTest extends TestCase
     public function test_logout_clears_session_and_redirects_to_authgear_end_session(): void
     {
         config([
-            'authgear.project_url' => 'https://example.authgear.cloud',
             'authgear.end_session_endpoint' => 'https://example.authgear.cloud/oauth2/end_session',
+            'authgear.post_logout_redirect_uri' => 'http://localhost:8000/',
         ]);
 
         $user = User::create([
@@ -223,9 +223,14 @@ class OAuthTest extends TestCase
             'password' => bcrypt('x'),
         ]);
 
-        $response = $this->actingAs($user)->post('/logout');
+        $response = $this->actingAs($user)
+            ->withSession(['authgear.id_token' => 'test-id-token'])
+            ->post('/logout');
 
-        $response->assertRedirect('https://example.authgear.cloud/oauth2/end_session');
+        $response->assertRedirect('https://example.authgear.cloud/oauth2/end_session?'.http_build_query([
+            'post_logout_redirect_uri' => 'http://localhost:8000/',
+            'id_token_hint' => 'test-id-token',
+        ]));
         $this->assertGuest();
     }
 
