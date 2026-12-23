@@ -2,8 +2,10 @@
 
 namespace Tests\Feature;
 
+use App\Http\Controllers\OAuthController;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Request;
 use League\OAuth2\Client\Provider\Exception\IdentityProviderException;
 use League\OAuth2\Client\Provider\GenericProvider;
 use League\OAuth2\Client\Provider\ResourceOwnerInterface;
@@ -59,10 +61,7 @@ class OAuthTest extends TestCase
             'email_verified' => true,
         ]);
 
-        // NOTE: GenericProvider::getResourceOwner(AccessToken $token) type-hints the
-        // CONCRETE AccessToken, so the token mock must be of AccessToken, not the
-        // AccessTokenInterface the plan listed (mocking the interface throws a TypeError).
-        $token = Mockery::mock(AccessToken::class);
+        $token = $this->token();
 
         $provider = Mockery::mock(GenericProvider::class);
         $provider->shouldReceive('getAccessToken')
@@ -80,10 +79,36 @@ class OAuthTest extends TestCase
             ->get('/oauth/callback?code=test-code&state=expected-state');
 
         $response->assertRedirect('/dashboard');
+        $response->assertSessionHas('authgear.id_token', 'test-id-token');
+        $response->assertSessionHas('authgear.token.refresh_token', 'test-refresh-token');
         $this->assertAuthenticated();
         $this->assertDatabaseHas('users', [
             'email' => 'new@example.com',
             'oauth_uid' => 'authgear-uid-123',
+        ]);
+    }
+
+    public function test_callback_creates_user_without_email(): void
+    {
+        $resourceOwner = Mockery::mock(ResourceOwnerInterface::class);
+        $resourceOwner->shouldReceive('toArray')->andReturn([
+            'sub' => 'authgear-uid-phone',
+            'phone_number' => '+15555550100',
+        ]);
+        $token = $this->token();
+        $provider = Mockery::mock(GenericProvider::class);
+        $provider->shouldReceive('getAccessToken')->andReturn($token);
+        $provider->shouldReceive('getResourceOwner')->andReturn($resourceOwner);
+        $this->app->instance(GenericProvider::class, $provider);
+
+        $response = $this->withSession(['oauth2state' => 's'])
+            ->get('/oauth/callback?code=c&state=s');
+
+        $response->assertRedirect('/dashboard');
+        $this->assertAuthenticated();
+        $this->assertDatabaseHas('users', [
+            'email' => null,
+            'oauth_uid' => 'authgear-uid-phone',
         ]);
     }
 
@@ -101,7 +126,7 @@ class OAuthTest extends TestCase
             'email' => 'existing@example.com',
             'email_verified' => true,
         ]);
-        $token = Mockery::mock(AccessToken::class);
+        $token = $this->token();
         $provider = Mockery::mock(GenericProvider::class);
         $provider->shouldReceive('getAccessToken')->andReturn($token);
         $provider->shouldReceive('getResourceOwner')->andReturn($resourceOwner);
@@ -130,7 +155,7 @@ class OAuthTest extends TestCase
             'email' => 'existing@example.com',
             'email_verified' => false,
         ]);
-        $token = Mockery::mock(AccessToken::class);
+        $token = $this->token();
         $provider = Mockery::mock(GenericProvider::class);
         $provider->shouldReceive('getAccessToken')->andReturn($token);
         $provider->shouldReceive('getResourceOwner')->andReturn($resourceOwner);
@@ -169,7 +194,7 @@ class OAuthTest extends TestCase
             'email' => 'no-sub@example.com',
             'email_verified' => true,
         ]);
-        $token = Mockery::mock(\League\OAuth2\Client\Token\AccessToken::class);
+        $token = $this->token();
         $provider = Mockery::mock(GenericProvider::class);
         $provider->shouldReceive('getAccessToken')->andReturn($token);
         $provider->shouldReceive('getResourceOwner')->andReturn($resourceOwner);
@@ -187,8 +212,8 @@ class OAuthTest extends TestCase
     public function test_logout_clears_session_and_redirects_to_authgear_end_session(): void
     {
         config([
-            'authgear.project_url' => 'https://example.authgear.cloud',
             'authgear.end_session_endpoint' => 'https://example.authgear.cloud/oauth2/end_session',
+            'authgear.post_logout_redirect_uri' => 'http://localhost:8000/',
         ]);
 
         $user = User::create([
@@ -198,9 +223,45 @@ class OAuthTest extends TestCase
             'password' => bcrypt('x'),
         ]);
 
-        $response = $this->actingAs($user)->post('/logout');
+        $response = $this->actingAs($user)
+            ->withSession(['authgear.id_token' => 'test-id-token'])
+            ->post('/logout');
 
-        $response->assertRedirect('https://example.authgear.cloud/oauth2/end_session');
+        $response->assertRedirect('https://example.authgear.cloud/oauth2/end_session?'.http_build_query([
+            'post_logout_redirect_uri' => 'http://localhost:8000/',
+            'id_token_hint' => 'test-id-token',
+        ]));
         $this->assertGuest();
+    }
+
+    public function test_access_token_refreshes_an_expired_token(): void
+    {
+        $session = $this->app['session.store'];
+        $session->put('authgear.token', [
+            'access_token' => 'old-access-token',
+            'refresh_token' => 'old-refresh-token',
+            'expires' => time() - 60,
+        ]);
+        $request = Request::create('/');
+        $request->setLaravelSession($session);
+
+        $provider = Mockery::mock(GenericProvider::class);
+        $provider->shouldReceive('getAccessToken')
+            ->once()
+            ->with('refresh_token', ['refresh_token' => 'old-refresh-token'])
+            ->andReturn(new AccessToken(['access_token' => 'new-access-token', 'expires_in' => 3600]));
+
+        $this->assertSame('new-access-token', OAuthController::accessToken($request, $provider));
+        $this->assertSame('old-refresh-token', $session->get('authgear.token.refresh_token'));
+    }
+
+    private function token(): AccessToken
+    {
+        return new AccessToken([
+            'access_token' => 'test-access-token',
+            'refresh_token' => 'test-refresh-token',
+            'id_token' => 'test-id-token',
+            'expires_in' => 3600,
+        ]);
     }
 }
